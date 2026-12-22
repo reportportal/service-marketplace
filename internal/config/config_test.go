@@ -1,9 +1,19 @@
 package config
 
 import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lestrrat-go/jwx/v4/jwa"
+	"github.com/lestrrat-go/jwx/v4/jwk"
+	"github.com/lestrrat-go/jwx/v4/jwt"
+
+	"github.com/reportportal/service-marketplace/internal/auth"
 )
 
 // validEnv is the minimum set that gets Load() past validateSecrets, so a test
@@ -228,5 +238,104 @@ func TestLoad_GitLabOIDC(t *testing.T) {
 	t.Setenv("PUBLISH_OIDC_GITLAB_ISSUER", "http://git.epam.com")
 	if _, err = Load(); err == nil || !strings.Contains(err.Error(), "PUBLISH_OIDC_GITLAB_ISSUER") {
 		t.Fatalf("non-https issuer must fail, got %v", err)
+	}
+}
+
+// TestLoad_GitLabOIDCStaticJWKS pins PUBLISH_OIDC_GITLAB_JWKS: a registry that
+// cannot reach the GitLab host verifies GitLab tokens with keys from
+// configuration, and a bad key set stops startup.
+func TestLoad_GitLabOIDCStaticJWKS(t *testing.T) {
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := jwk.Import[jwk.Key](priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = key.Set(jwk.KeyIDKey, "gitlab-key")
+	_ = key.Set(jwk.AlgorithmKey, jwa.RS256())
+	pub, err := key.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicSet, privateSet := jwk.NewSet(), jwk.NewSet()
+	_ = publicSet.AddKey(pub)
+	_ = privateSet.AddKey(key)
+	publicJSON, err := json.Marshal(publicSet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateJSON, err := json.Marshal(privateSet)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	validEnv(t)
+	t.Setenv("PUBLISH_OIDC_AUDIENCE", "marketplace.reportportal.io")
+	t.Setenv("PUBLISH_OIDC_ALLOWED_SOURCES", `{"EPM-RPP/plugin-billing-epam":"billing"}`)
+	t.Setenv("PUBLISH_OIDC_GITLAB_ISSUER", "https://git.epam.com")
+
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load(): %v", err)
+	}
+	if c.PublishOIDCGitLabJWKS != nil {
+		t.Fatal("unset PUBLISH_OIDC_GITLAB_JWKS must keep fetching the keys")
+	}
+
+	t.Setenv("PUBLISH_OIDC_GITLAB_JWKS", "\n"+string(publicJSON)+"\n")
+	c, err = Load()
+	if err != nil {
+		t.Fatalf("Load() with static jwks: %v", err)
+	}
+	if _, ok := c.PublishOIDCGitLabJWKS.LookupKeyID("gitlab-key"); !ok {
+		t.Fatal("static jwks must hold the configured key")
+	}
+
+	// The parsed set verifies a GitLab token without any key fetch.
+	v := &auth.PublishOIDCVerifier{
+		Audience:       c.PublishOIDCAudience,
+		AllowedSources: c.PublishOIDCAllowedSources,
+		GitLabIssuer:   c.PublishOIDCGitLabIssuer,
+		GitLabKeySet:   c.PublishOIDCGitLabJWKS,
+	}
+	tok, err := jwt.NewBuilder().
+		Issuer("https://git.epam.com").
+		Subject("project_path:EPM-RPP/plugin-billing-epam:ref_type:branch:ref:main").
+		Audience([]string{"marketplace.reportportal.io"}).
+		Claim("project_path", "EPM-RPP/plugin-billing-epam").
+		Expiration(time.Now().Add(time.Hour)).
+		IssuedAt(time.Now()).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := jwt.Sign(tok, jwt.WithKey(jwa.RS256(), key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, pid, err := v.Verify(context.Background(), string(signed)); err != nil || pid != "billing" {
+		t.Fatalf("Verify() = %q, %v; want billing", pid, err)
+	}
+
+	for name, tc := range map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"invalid json":   {map[string]string{"PUBLISH_OIDC_GITLAB_JWKS": "{not json"}, "PUBLISH_OIDC_GITLAB_JWKS"},
+		"no keys":        {map[string]string{"PUBLISH_OIDC_GITLAB_JWKS": `{"keys":[]}`}, "no keys"},
+		"private key":    {map[string]string{"PUBLISH_OIDC_GITLAB_JWKS": string(privateJSON)}, "private key"},
+		"without issuer": {map[string]string{"PUBLISH_OIDC_GITLAB_JWKS": string(publicJSON), "PUBLISH_OIDC_GITLAB_ISSUER": ""}, "PUBLISH_OIDC_GITLAB_ISSUER is required"},
+		"with url":       {map[string]string{"PUBLISH_OIDC_GITLAB_JWKS": string(publicJSON), "PUBLISH_OIDC_GITLAB_JWKS_URL": "https://git.epam.com/oauth/discovery/keys"}, "only one of"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load() error = %v, want it to contain %q", err, tc.want)
+			}
+		})
 	}
 }

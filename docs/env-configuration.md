@@ -215,6 +215,14 @@ Optional `https` URL of the GitLab signing keys. Empty uses `<issuer>/oauth/disc
 
 Example: `https://git.epam.com/oauth/discovery/keys`
 
+#### `PUBLISH_OIDC_GITLAB_JWKS`
+
+Optional GitLab signing keys as a JSON key set: the contents of `<issuer>/oauth/discovery/keys`. Set, GitLab tokens are verified against these keys and nothing is fetched. Use it when the registry cannot reach the GitLab host, for example a GitLab instance on a corporate network. Update the value when GitLab rotates its keys; until then, tokens signed with a new key are rejected.
+
+Startup fails if the value is not a JSON key set, holds no keys, holds a private key, is set without `PUBLISH_OIDC_GITLAB_ISSUER`, or is set together with `PUBLISH_OIDC_GITLAB_JWKS_URL`.
+
+Example: `{"keys":[{"kty":"RSA","kid":"<kid>","use":"sig","alg":"RS256","n":"<modulus>","e":"AQAB"}]}`
+
 ### Analytics and process
 
 #### `GA4_MEASUREMENT_ID`

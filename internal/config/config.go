@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lestrrat-go/jwx/v4/jwk"
+
 	"github.com/reportportal/service-marketplace/internal/auth"
 )
 
@@ -48,15 +50,19 @@ type Config struct {
 	// GitHub Actions as the only OIDC issuer.
 	PublishOIDCGitLabIssuer  string
 	PublishOIDCGitLabJWKSURL string
-	GA4MeasurementID         string
-	GA4APISecret             string
-	HTTPAddr                 string
-	OrphanCleanupInterval    time.Duration
-	GCPProject               string
-	TrustedProxyHops         int
-	AllowInsecureDefaults    bool
-	CDNSelfCheck             bool
-	CDNBaseURLSuffixCheck    bool
+	// PublishOIDCGitLabJWKS holds GitLab's signing keys from configuration.
+	// Set, GitLab tokens are verified against it and the keys are never
+	// fetched, for a registry that cannot reach the GitLab host.
+	PublishOIDCGitLabJWKS jwk.Set
+	GA4MeasurementID      string
+	GA4APISecret          string
+	HTTPAddr              string
+	OrphanCleanupInterval time.Duration
+	GCPProject            string
+	TrustedProxyHops      int
+	AllowInsecureDefaults bool
+	CDNSelfCheck          bool
+	CDNBaseURLSuffixCheck bool
 }
 
 func Load() (*Config, error) {
@@ -134,6 +140,9 @@ func Load() (*Config, error) {
 	if err = validateGitLabOIDC(cfg); err != nil {
 		return nil, err
 	}
+	if cfg.PublishOIDCGitLabJWKS, err = parseGitLabJWKS(cfg, getEnv("PUBLISH_OIDC_GITLAB_JWKS", "")); err != nil {
+		return nil, err
+	}
 
 	if cfg.StorageType != StorageLocal && cfg.StorageType != StorageGCS {
 		return nil, fmt.Errorf("invalid STORAGE_TYPE: %s", cfg.StorageType)
@@ -183,6 +192,39 @@ func validateGitLabOIDC(cfg *Config) error {
 		}
 	}
 	return nil
+}
+
+// parseGitLabJWKS parses PUBLISH_OIDC_GITLAB_JWKS, the contents of GitLab's
+// /oauth/discovery/keys. Empty returns nil, which keeps fetching the keys.
+func parseGitLabJWKS(cfg *Config, raw string) (jwk.Set, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	if cfg.PublishOIDCGitLabIssuer == "" {
+		return nil, fmt.Errorf("PUBLISH_OIDC_GITLAB_ISSUER is required when PUBLISH_OIDC_GITLAB_JWKS is set")
+	}
+	if cfg.PublishOIDCGitLabJWKSURL != "" {
+		return nil, fmt.Errorf("set only one of PUBLISH_OIDC_GITLAB_JWKS and PUBLISH_OIDC_GITLAB_JWKS_URL")
+	}
+	set, err := jwk.Parse([]byte(raw))
+	if err != nil {
+		return nil, fmt.Errorf("PUBLISH_OIDC_GITLAB_JWKS: %w", err)
+	}
+	if set.Len() == 0 {
+		return nil, fmt.Errorf("PUBLISH_OIDC_GITLAB_JWKS: no keys")
+	}
+	for i := range set.Len() {
+		key, _ := set.Key(i)
+		private, err := jwk.IsPrivateKey(key)
+		if err != nil {
+			return nil, fmt.Errorf("PUBLISH_OIDC_GITLAB_JWKS: key %d: %w", i, err)
+		}
+		if private {
+			return nil, fmt.Errorf("PUBLISH_OIDC_GITLAB_JWKS: key %d is a private key; use the public key set", i)
+		}
+	}
+	return set, nil
 }
 
 func requireHTTPSOrigin(name, raw string) error {
