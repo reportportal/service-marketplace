@@ -1,11 +1,11 @@
 ---
 name: go
-description: Go style for the service-marketplace module (Go 1.27.4). Use when writing, reviewing, debugging, or refactoring .go files, go.mod, handlers, storage, context, goroutines, errors, or tests in this repository.
+description: Go style for the service-marketplace module (Go 1.27.5). Use when writing, reviewing, debugging, or refactoring .go files, go.mod, handlers, storage, context, goroutines, errors, or tests in this repository.
 ---
 
 # Go in service-marketplace
 
-Module `github.com/reportportal/service-marketplace`, Go 1.27.4 from `go.mod`. Package map and handler test helpers are in the marketplace-developer skill. Story scope and sensitive packages are in the marketplace-story skill.
+Module `github.com/reportportal/service-marketplace`, Go 1.27.5 from `go.mod`. Package map and handler test helpers are in the marketplace-developer skill. Story scope and sensitive packages are in the marketplace-story skill.
 
 ## Checks
 
