@@ -6,7 +6,7 @@ HTTP registry for ReportPortal plugin catalogue, publish, lifecycle, licensing, 
 
 ## Quick start (local)
 
-Requires [Go 1.27.4+](https://go.dev/dl/) on your `PATH`.
+Requires [Go 1.27.5+](https://go.dev/dl/) on your `PATH`.
 
 Production requires strong `JWT_SECRET` and `STORAGE_SIGNING_SECRET` (≥32 chars). Set `TRUSTED_PROXY_HOPS` only when behind a trusted reverse proxy.
 
@@ -91,6 +91,7 @@ Env configuration for GCS, Cloud CDN, and auth (description and example for each
 | `PUBLISH_OIDC_ALLOWED_SOURCES` | JSON map `source→pluginId`. GitHub uses `owner/repo`; GitLab uses `project_path` (for example `EPM-RPP/plugin-auth-saml` → `plugin-auth-saml`) |
 | `PUBLISH_OIDC_GITLAB_ISSUER` | GitLab origin, for example `https://git.example.com`. Empty disables GitLab; GitHub Actions keeps working |
 | `PUBLISH_OIDC_GITLAB_JWKS_URL` | Optional. Defaults to `<issuer>/oauth/discovery/keys` |
+| `PUBLISH_OIDC_GITLAB_JWKS` | Optional. GitLab's public key set as JSON, for a registry that cannot reach the GitLab host. Replaces the fetch; refresh it when GitLab rotates keys |
 | `GA4_MEASUREMENT_ID` / `GA4_API_SECRET` | Analytics (optional) |
 | `GCP_PROJECT` | GCP project for Cloud CDN invalidation |
 | `HTTP_ADDR` | Listen address (default `:8080`) |

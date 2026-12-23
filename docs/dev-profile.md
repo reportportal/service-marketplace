@@ -11,7 +11,7 @@ Two ways to run the dev profile:
 
 ## Laptop, API only
 
-From the repository root, with Go 1.27.4 or newer:
+From the repository root, with Go 1.27.5 or newer:
 
 ```bash
 export ALLOW_INSECURE_DEFAULTS=true

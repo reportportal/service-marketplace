@@ -91,6 +91,7 @@ func main() {
 		AllowedSources: cfg.PublishOIDCAllowedSources,
 		GitLabIssuer:   cfg.PublishOIDCGitLabIssuer,
 		GitLabJWKSURL:  cfg.PublishOIDCGitLabJWKSURL,
+		GitLabKeySet:   cfg.PublishOIDCGitLabJWKS,
 	}
 
 	lc.StartOrphanCleanup(ctx, cfg.OrphanCleanupInterval)
